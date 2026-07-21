@@ -1,0 +1,15 @@
+{
+  "name": "leadforge",
+  "private": true,
+  "scripts": {
+    "predev": "node scripts/ensure-deps.js",
+    "dev": "npx concurrently -n api,web -c blue,green \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:api": "node scripts/start-api.js",
+    "dev:web": "npm run dev --prefix frontend",
+    "build": "npm run build --prefix frontend",
+    "install:all": "npm install && npm install --prefix frontend"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1"
+  }
+}

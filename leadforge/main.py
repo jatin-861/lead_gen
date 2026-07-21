@@ -2,6 +2,9 @@ import argparse
 import asyncio
 import sys
 import time
+
+if sys.platform == 'win32':
+    asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
 from typing import Optional, TYPE_CHECKING
 
 if TYPE_CHECKING:

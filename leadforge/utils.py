@@ -5,6 +5,15 @@ import time
 from typing import List, Dict, Any, Optional
 from leadforge.config import LOGS_DIR
 
+# Windows consoles default to cp1252; reconfigure so log messages with
+# unicode (em dashes, symbols) do not raise UnicodeEncodeError.
+if sys.platform == "win32":
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
 # Configure Logging
 log_file_path = LOGS_DIR / "run.log"
 

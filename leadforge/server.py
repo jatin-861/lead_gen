@@ -1,3 +1,10 @@
+import sys
+import asyncio
+import threading
+
+if sys.platform == "win32":
+    asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+
 from fastapi import FastAPI, BackgroundTasks, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
@@ -48,7 +55,27 @@ task_status = {
 }
 
 
-async def run_scraper_task(
+def _run_pipeline_isolated(
+    city: str, category: str, limit: int, no_website_only: bool
+) -> dict:
+    """Run the async scraper on a dedicated loop (required for Playwright on Windows)."""
+    if sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsProactorEventLoopPolicy())
+        loop = asyncio.ProactorEventLoop()
+    else:
+        loop = asyncio.new_event_loop()
+
+    asyncio.set_event_loop(loop)
+    try:
+        return loop.run_until_complete(
+            run_pipeline(city, category, limit, no_website_only=no_website_only)
+        )
+    finally:
+        loop.close()
+        asyncio.set_event_loop(None)
+
+
+def run_scraper_task(
     city: str, category: str, limit: int, no_website_only: bool = False
 ):
     global task_status
@@ -56,14 +83,36 @@ async def run_scraper_task(
         task_status["is_running"] = True
         task_status["error"] = None
         task_status["current_task"] = f"Searching for {category} in {city}..."
-        result = await run_pipeline(
-            city, category, limit, no_website_only=no_website_only
+
+        # Playwright spawns subprocesses; on Windows that requires ProactorEventLoop
+        # and must not share uvicorn's asyncio loop. Run in a worker thread.
+        result_box: dict = {}
+        error_box: dict = {}
+
+        def _worker() -> None:
+            try:
+                result_box["result"] = _run_pipeline_isolated(
+                    city, category, limit, no_website_only
+                )
+            except Exception as exc:
+                error_box["error"] = exc
+
+        worker = threading.Thread(
+            target=_worker, name="leadforge-scraper", daemon=True
         )
-        task_status["last_result"] = result
+        worker.start()
+        worker.join()
+
+        if "error" in error_box:
+            raise error_box["error"]
+
+        task_status["last_result"] = result_box["result"]
         task_status["current_task"] = "Completed successfully."
     except Exception as e:
-        logger.error(f"Background task error: {str(e)}")
-        task_status["error"] = str(e)
+        import traceback
+        error_msg = f"Background task error: {str(e)}\n{traceback.format_exc()}"
+        logger.error(error_msg)
+        task_status["error"] = error_msg
         task_status["current_task"] = "Failed."
     finally:
         task_status["is_running"] = False
